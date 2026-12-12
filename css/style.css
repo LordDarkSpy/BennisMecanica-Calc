@@ -1128,6 +1128,29 @@ button.item-icone.tem-dica:focus-visible .balao-dica { display: block; }
 .convite-bot .barra-ferramentas { margin-top: 6px; }
 a.botao-discord { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; border-radius: 8px; }
 
+/* Pedidos de cadastro (painel → Usuários) */
+
+.contador-aba {
+  display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 5px;
+  margin-left: 4px; border-radius: 999px; background: var(--vermelho); color: #fff; font-size: 0.68rem; font-weight: 700;
+}
+.contador-aba:empty { display: none; }
+.pedido-pessoa { display: flex; align-items: center; gap: 10px; }
+.pedido-pessoa img, .pedido-pessoa .avatar-inicial { width: 34px; height: 34px; border-radius: 50%; object-fit: cover; flex-shrink: 0; }
+.pedido-mensagem { max-width: 280px; white-space: pre-wrap; overflow-wrap: anywhere; }
+#form-solicitar textarea { width: 100%; }
+.dica-conta { text-align: center; margin-top: 8px; }
+
+/* Código de acesso (sem Discord) */
+.codigo-grande {
+  margin: 12px 0 4px; padding: 14px; border-radius: 12px; text-align: center;
+  background: var(--cartao-item); border: 1px dashed var(--azul);
+  font-family: ui-monospace, Consolas, monospace; font-size: 1.9rem; font-weight: 700; letter-spacing: 0.18em;
+}
+.bloco-codigo { padding-top: 8px; border-top: 1px solid var(--borda); }
+#login-codigo-bloco input { text-transform: uppercase; letter-spacing: 0.12em; font-family: ui-monospace, Consolas, monospace; text-align: center; }
+.link-botao { background: none; border: 0; padding: 6px 0; color: var(--azul-claro); text-decoration: underline; cursor: pointer; font: inherit; width: 100%; }
+
 /* =============================================================================
    Benny's Mecânica — tema preto e amarelo (a cor principal vem da Gestão; padrão #ffd400)
    ============================================================================= */

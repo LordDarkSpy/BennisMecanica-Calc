@@ -28,7 +28,7 @@
   $('vendas-entrar').addEventListener('click', async (e) => {
     const botao = e.currentTarget;
     const { data: { session } } = await db.auth.getSession();
-    if (session) await db.auth.signOut(); // "entrar com outra conta"
+    if (session) await BD.sair(); // "entrar com outra conta"
     botao.disabled = true;
     botao.textContent = '⏳ Abrindo o Discord…';
     try {

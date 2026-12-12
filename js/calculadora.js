@@ -75,13 +75,107 @@
     els.erroVendedor.hidden = !texto;
   }
 
-  function abrirModalVendedor(perfil) {
-    const naoCadastrado = !!(perfil && !perfil.cadastrado);
+  // Sem cadastro: formulário do pedido, aguardando aprovação (confere sozinho a cada 30 s) ou cadastro desativado.
+  let timerAguardando = null;
+  function abrirModalVendedor(perfil, editarPedido) {
+    clearInterval(timerAguardando);
+    timerAguardando = null;
+    // Sessão anônima ainda sem código válido (sem ID do Discord): mostra o login de novo.
+    const naoCadastrado = !!(perfil && !perfil.cadastrado && perfil.discord_id);
+    $("login-codigo-bloco").hidden = true;
     $("login-entrar-bloco").hidden = naoCadastrado;
     $("login-nao-cadastrado").hidden = !naoCadastrado;
-    if (naoCadastrado) $("meu-discord-id").value = perfil.discord_id || "";
-    BD.abrirModal(els.modalVendedor, naoCadastrado ? $("copiar-discord-id") : $("entrar-discord"));
+    $("modal-vendedor-titulo").textContent = naoCadastrado ? (perfil.desativado ? "Acesso desativado" : "Solicitar cadastro") : "Identifique-se";
+    if (!naoCadastrado) return BD.abrirModal(els.modalVendedor, $("entrar-discord"));
+
+    const pedido = perfil.solicitacao;
+    const aguardando = !perfil.desativado && pedido && pedido.status === "pendente" && !editarPedido;
+    const formulario = !perfil.desativado && !aguardando;
+    $("login-desativado").hidden = !perfil.desativado;
+    $("solicitar-aguardando").hidden = !aguardando;
+    $("form-solicitar").hidden = !formulario;
+    $("meu-discord-id").value = perfil.discord_id || "";
+    if (aguardando) {
+      $("solicitar-quando").textContent = pedido.criado_em ? ` em ${BD.dataHoraBR(pedido.criado_em)}` : "";
+      timerAguardando = setInterval(() => { if (!document.hidden) verificarLogin(); }, 30000);
+    }
+    if (formulario) {
+      const recusado = pedido && pedido.status === "recusada";
+      $("solicitar-recusado").hidden = !recusado;
+      $("solicitar-recusado").textContent = recusado ? `Seu pedido anterior foi recusado: ${pedido.motivo || "sem motivo informado"}. Você pode pedir de novo.` : "";
+      if (!$("solicitar-nome").value) $("solicitar-nome").value = ((pedido && pedido.nome) || perfil.apelido || "").slice(0, 40);
+      if (!$("solicitar-pagamento").value) $("solicitar-pagamento").value = (pedido && pedido.id_pagamento) || "";
+      if (!$("solicitar-mensagem").value) $("solicitar-mensagem").value = (pedido && pedido.mensagem) || "";
+      $("solicitar-enviar").textContent = pedido && pedido.status === "pendente" ? "💾 Salvar pedido" : "📨 Solicitar cadastro";
+    }
+    BD.abrirModal(els.modalVendedor, perfil.desativado ? $("copiar-discord-id") : aguardando ? $("tentar-novamente") : $("solicitar-nome"));
   }
+
+  $("form-solicitar").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const nome = $("solicitar-nome").value.trim();
+    const pagamento = $("solicitar-pagamento").value.trim();
+    if (nome.length < 2) { mostrarErroVendedor("Informe o seu nome (2 letras ou mais)."); return $("solicitar-nome").focus(); }
+    if (!pagamento) { mostrarErroVendedor("Informe o seu ID para pagamento."); return $("solicitar-pagamento").focus(); }
+    const botao = $("solicitar-enviar");
+    botao.disabled = true;
+    const { error } = await db.rpc("solicitar_cadastro", {
+      p_nome: nome, p_id_pagamento: pagamento, p_mensagem: $("solicitar-mensagem").value.trim() || null,
+    });
+    botao.disabled = false;
+    if (error) return mostrarErroVendedor(BD.mensagemErro(error));
+    mostrarErroVendedor("");
+    BD.toast("Pedido de cadastro enviado.", "ok");
+    verificarLogin();
+  });
+  $("solicitar-editar").addEventListener("click", () => abrirModalVendedor(perfilLogado, true));
+
+  // ---------------------------------------------------------------- entrar com código (sem Discord)
+
+  $("usar-codigo").addEventListener("click", () => {
+    mostrarErroVendedor("");
+    $("login-entrar-bloco").hidden = true;
+    $("login-codigo-bloco").hidden = false;
+    $("modal-vendedor-titulo").textContent = "Entrar com código";
+    $("codigo-acesso").focus();
+  });
+  $("codigo-voltar").addEventListener("click", () => {
+    mostrarErroVendedor("");
+    $("login-codigo-bloco").hidden = true;
+    $("login-entrar-bloco").hidden = false;
+    $("modal-vendedor-titulo").textContent = "Identifique-se";
+  });
+  let entrandoComCodigo = false; // a sessão anônima é criada antes de conferir o código
+  $("login-codigo-bloco").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const codigo = $("codigo-acesso").value.replace(/[^A-Za-z0-9]/g, "").toUpperCase();
+    if (codigo.length !== 8) { mostrarErroVendedor("O código tem 8 letras e números (ex.: K7QM-3XPA)."); return $("codigo-acesso").focus(); }
+    const botao = $("codigo-entrar");
+    botao.disabled = true;
+    botao.textContent = "⏳ Conferindo…";
+    entrandoComCodigo = true;
+    try {
+      // O código precisa de uma sessão: cria uma anônima (se já houver uma, reaproveita).
+      const { data: { session } } = await db.auth.getSession();
+      if (!session) {
+        const { error } = await db.auth.signInAnonymously();
+        if (error) throw /anonymous/i.test(error.message) ? new Error("O acesso por código ainda não foi ativado no Supabase (login anônimo). Avise a liderança.") : error;
+      }
+      const { data, error } = await db.rpc("resgatar_codigo_acesso", { p_codigo: codigo });
+      if (error) throw error;
+      if (!data.ok) throw new Error(data.erro);
+      $("codigo-acesso").value = "";
+      mostrarErroVendedor("");
+      BD.toast(`Bem-vindo(a), ${data.nome}!`, "ok");
+      await verificarLogin();
+    } catch (erro) {
+      mostrarErroVendedor(BD.mensagemErro(erro));
+    } finally {
+      botao.disabled = false;
+      botao.textContent = "Entrar com o código";
+      entrandoComCodigo = false;
+    }
+  });
 
   async function verificarLogin() {
     let perfil;
@@ -95,6 +189,7 @@
     BD.ajustarLinksTopo(perfil);
     perfilLogado = perfil;
     if (perfil && perfil.cadastrado) {
+      clearInterval(timerAguardando);
       mostrarSemCalculadora(!BD.pode(perfil, "ver_calculadora"));
       definirSessao({ id: perfil.id, nome: perfil.nome, registra: BD.pode(perfil, "registrar_venda") });
       mostrarErroVendedor("");
@@ -122,7 +217,7 @@
   });
 
   async function sair() {
-    await db.auth.signOut();
+    await BD.sair();
     definirSessao(null);
     abrirModalVendedor(null);
   }
@@ -516,7 +611,7 @@
   carregarCatalogo();
   const erroLogin = BD.erroDoLogin();
   verificarLogin().then(() => { if (erroLogin) mostrarErroVendedor('O Discord não completou o login: ' + erroLogin); });
-  db.auth.onAuthStateChange((evento) => { if (evento === 'SIGNED_IN' && !sessao) verificarLogin(); });
+  db.auth.onAuthStateChange((evento) => { if (evento === 'SIGNED_IN' && !sessao && !entrandoComCodigo) verificarLogin(); });
   // "Serve para": abre ao clicar na imagem (no computador também aparece ao passar o mouse).
   function fecharDicas(exceto) {
     document.querySelectorAll('[data-dica].aberto').forEach((b) => {
