@@ -1,0 +1,63 @@
+{
+  "moeda": "R$ ",
+  "categorias": [
+    {
+      "id": "basicos",
+      "nome": "Serviços Básicos",
+      "icone": "🔧",
+      "itens": [
+        { "id": "reparo", "nome": "Reparo", "icone": "🔩", "preco": 1200 },
+        { "id": "pneu", "nome": "Pneu", "icone": "🛞", "preco": 900 },
+        { "id": "atendimento-externo", "nome": "Atendimento Externo", "icone": "🚗", "preco": 700, "descricao": "Adicional" },
+        { "id": "chave-de-roda", "nome": "Chave de Roda", "icone": "🔧", "preco": 960 },
+        { "id": "venda-kit-reparo", "nome": "Venda Kit Reparo", "icone": "🧰", "preco": 1200 },
+        { "id": "venda-pneu", "nome": "Venda Pneu", "icone": "🛞", "preco": 900 },
+        { "id": "nitro", "nome": "Nitro", "icone": "💨", "preco": 9600 }
+      ]
+    },
+    {
+      "id": "visual",
+      "nome": "Tunning — Visual e Estética",
+      "icone": "🎨",
+      "itens": [
+        { "id": "cosmetico", "nome": "Cosmetic / Modif.", "icone": "🧼", "preco": 1800 },
+        { "id": "pintura", "nome": "Pintura", "icone": "🎨", "preco": 1920 },
+        { "id": "rodas", "nome": "Rodas", "icone": "🚙", "preco": 4200 },
+        { "id": "cor-rodas", "nome": "Cor das Rodas", "icone": "✨", "preco": 1800 },
+        { "id": "fumaca-rodas", "nome": "Fumaça das Rodas", "icone": "💨", "preco": 2160 },
+        { "id": "insufilm", "nome": "Insufilm", "icone": "🕶️", "preco": 1440 },
+        { "id": "neon-lado", "nome": "Neón (Lado)", "icone": "🌈", "preco": 1440, "descricao": "Cada lado — a cor é cobrada à parte" },
+        { "id": "neon-cor", "nome": "Neón (Cor)", "icone": "🎆", "preco": 1440 },
+        { "id": "xenon-ativacao", "nome": "Xenon (Ativação)", "icone": "🔦", "preco": 1440 },
+        { "id": "xenon-cor", "nome": "Xenon (Cor)", "icone": "💡", "preco": 1440 },
+        { "id": "police-livery", "nome": "Police Livery (BED)", "icone": "🚓", "preco": 1800 },
+        { "id": "extras", "nome": "Extras", "icone": "📛", "preco": 2200 },
+        { "id": "placa", "nome": "Placa", "icone": "🚧", "preco": 3000 },
+        { "id": "buzina", "nome": "Buzina", "icone": "🔊", "preco": 1800 }
+      ]
+    },
+    {
+      "id": "performance",
+      "nome": "Tunning — Melhorias de Performance",
+      "icone": "💥",
+      "itens": [
+        { "id": "motor", "nome": "Motor", "icone": "🧠", "niveis": [9000, 11760, 13800, 17400, 22200] },
+        { "id": "freio", "nome": "Freio", "icone": "🛑", "niveis": [9600, 11400, 13200, 17400] },
+        { "id": "transmissao", "nome": "Transmissão", "icone": "⚙️", "niveis": [11400, 13200, 17400, 22200] },
+        { "id": "suspensao", "nome": "Suspensão", "icone": "🛞", "niveis": [9000, 11400, 13800, 17400, 22200] },
+        { "id": "blindagem", "nome": "Blindagem", "icone": "🛡️", "niveis": [13200, 15000, 19800, 25800, 32400] },
+        { "id": "turbo", "nome": "Turbo", "icone": "🚀", "preco": 7800 },
+        { "id": "suspensao-ar", "nome": "Suspensão a Ar", "icone": "🔧", "preco": 5200 }
+      ]
+    },
+    {
+      "id": "acessorios",
+      "nome": "Itens e Acessórios",
+      "icone": "📦",
+      "itens": [
+        { "id": "rastreador", "nome": "Rastreador", "icone": "📡", "preco": 15600 },
+        { "id": "kit-drift", "nome": "Kit Drift", "icone": "🏎️", "preco": 15600 }
+      ]
+    }
+  ]
+}

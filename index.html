@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Calculadora — Benny's Mecânica</title>
+<meta name="description" content="Calculadora de serviços e tunning da Benny's Mecânica.">
+<link rel="icon" type="image/png" href="img/icone.png">
+<link rel="stylesheet" href="css/style.css?v=1">
+</head>
+<body>
+
+<header class="topo">
+  <h1 class="titulo-oculto">Benny's Mecânica — Calculadora de Serviços</h1>
+  <img id="banner" class="banner" src="img/banner_2.webp" alt="Benny's Mecânica" width="1400" height="788">
+  <p class="subtitulo">Calculadora de Serviços</p>
+</header>
+
+<main class="container">
+
+  <div id="categorias" class="coluna-principal" aria-live="polite">
+    <section class="cartao"><p class="carregando">Carregando serviços...</p></section>
+  </div>
+
+  <div class="coluna-lateral">
+    <aside class="cartao resumo">
+      <h2>Resumo do Serviço</h2>
+      <ul id="resumo-lista" class="resumo-lista">
+        <li class="resumo-vazio">Nenhum serviço selecionado</li>
+      </ul>
+      <div class="resumo-total">
+        <span>Total</span>
+        <strong id="total-valor">R$ 0</strong>
+      </div>
+      <button id="copiar" type="button" class="botao-principal">📋 Copiar valor total</button>
+      <button id="copiar-orcamento" type="button" class="botao-secundario">🧾 Copiar orçamento</button>
+      <button id="limpar" type="button" class="botao-limpar">Limpar tudo</button>
+    </aside>
+  </div>
+
+</main>
+
+<footer class="rodape">
+  <p>Benny's Mecânica</p>
+  <p class="creditos">Desenvolvido por Omar Telo · © 2026 Todos os direitos reservados</p>
+</footer>
+
+<script src="js/script.js?v=1"></script>
+</body>
+</html>
