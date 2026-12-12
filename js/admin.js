@@ -543,12 +543,13 @@
 
   // Perfis que um perfil pode dar: o líder dá qualquer um; os outros, só perfis com permissões que eles têm.
   function perfisQuePossoDar(atualId) {
-    return cache.perfis.filter((p) => meuPerfil.lider || p.id === atualId || (p.permissoes || []).every((x) => pode(x)));
+    return cache.perfis.filter((p) => p.id === atualId
+      || (p.sistema ? meuPerfil.dev : (meuPerfil.lider || (p.permissoes || []).every((x) => pode(x)))));
   }
 
   function editarVendedor(v) {
     const novo = !v;
-    const padrao = cache.perfis.find((p) => semAcento(p.nome) === 'vendedor') || cache.perfis[0];
+    const padrao = cache.perfis.find((p) => semAcento(p.nome) === 'vendedor') || cache.perfis.find((p) => !p.sistema);
     v = v || { ativo: true, admin: false, perfil_id: padrao ? padrao.id : '' };
     const proprio = !novo && v.discord_id === meuDiscordId;
     abrirEdicao(novo ? "Novo usuário" : `Editar ${nomeVendedor(v)}`, [
@@ -1318,8 +1319,10 @@
     const el = $('perfis-lista');
     el.innerHTML = '<p class="carregando">Carregando…</p>';
     await Promise.all([carregarCargos(), carregarListasBase()]);
-    perfisOriginais = JSON.parse(JSON.stringify(cache.perfis));
-    el.innerHTML = cache.perfis.length ? cache.perfis.map(cartaoPerfil).join('') : '<p class="vazio">Nenhum perfil ainda. Clique em "+ Novo perfil".</p>';
+    // O perfil DEV (sistema) existe, mas não aparece para edição.
+    const editaveis = cache.perfis.filter((p) => !p.sistema);
+    perfisOriginais = JSON.parse(JSON.stringify(editaveis));
+    el.innerHTML = editaveis.length ? editaveis.map(cartaoPerfil).join('') : '<p class="vazio">Nenhum perfil ainda. Clique em "+ Novo perfil".</p>';
     // Quem só vê a gestão (sem ser líder) não altera nada.
     const leitura = !meuPerfil.lider;
     $('gestao-somente-leitura').hidden = !leitura;
