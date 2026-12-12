@@ -1,0 +1,534 @@
+(function () {
+  const { db, esc, formatarValor } = BD;
+  const $ = (id) => document.getElementById(id);
+
+  const els = {
+    principal: $('principal'),
+    listaItens: $('lista-itens'),
+    resumoLista: $('resumo-lista'),
+    resumoTipo: $('resumo-tipo'),
+    total: $('total-valor'),
+    radios: document.querySelectorAll('input[name="parceria"]'),
+    campoParceria: $('campo-parceria'),
+    selectParceria: $('select-parceria'),
+    semParcerias: $('sem-parcerias'),
+    observacao: $('observacao'),
+    cliente: $('cliente'),
+    registrar: $('registrar'),
+    status: $('status'),
+    campoCliente: $('campo-cliente'),
+    modoVisualizacao: $('modo-visualizacao'),
+    limpar: $('limpar'),
+    vendedorNome: $('vendedor-nome'),
+    trocarVendedor: $('trocar-vendedor'),
+    minhaSemana: $('minha-semana'),
+    modalVendedor: $('modal-vendedor'),
+    erroVendedor: $('modal-vendedor-erro'),
+    sucessoDetalhe: $('sucesso-detalhe'),
+    sucessoOk: $('sucesso-ok'),
+  };
+
+  if (!db) {
+    BD.mostrarErroConfig(els.principal);
+    els.principal.classList.add('largo');
+    return;
+  }
+
+  let produtos = [];
+  let parcerias = [];
+  let sessao = null; // { id, nome, registra } do usuário logado
+  let comParceria = false;
+  let totalAtual = 0;
+  let totalSucesso = 0;
+  const quantidades = {};
+  const niveis = {}; // nível escolhido (0 = nível 1) dos produtos com níveis; -1 = nenhum
+  let desconto = 0; // desconto único da parceria (0.10 = 10%), vindo da configuração
+  let printsAtivo = false; // canal dos prints configurado no painel
+  let printArquivo = null; // print colado ou escolhido na confirmação (já reduzido)
+
+  // ---------------------------------------------------------------- sessão (Discord)
+
+  function definirSessao(nova) {
+    sessao = nova;
+    els.vendedorNome.textContent = nova ? nova.nome : "—";
+    els.trocarVendedor.textContent = nova ? "Sair" : "Entrar";
+    // Perfil que só visualiza: simula os valores, mas não registra.
+    const registra = !nova || nova.registra;
+    els.modoVisualizacao.hidden = registra;
+    [els.registrar, els.observacao, els.observacao.previousElementSibling].forEach((el) => { el.hidden = !registra; });
+    if (nova && nova.registra) {
+      atualizarMinhaSemana();
+      db.rpc('prints_ativo').then(({ data }) => { printsAtivo = !!data; });
+    }
+    else els.minhaSemana.hidden = true;
+  }
+
+  // Sem a permissão da calculadora: mostra só o aviso (e os links que o perfil pode abrir).
+  function mostrarSemCalculadora(sem) {
+    $('sem-calculadora').hidden = !sem;
+    document.querySelectorAll('.coluna-principal, .coluna-lateral').forEach((el) => { el.hidden = sem; });
+    els.principal.classList.toggle('largo', sem);
+  }
+
+  function mostrarErroVendedor(texto) {
+    els.erroVendedor.textContent = texto;
+    els.erroVendedor.hidden = !texto;
+  }
+
+  function abrirModalVendedor(perfil) {
+    const naoCadastrado = !!(perfil && !perfil.cadastrado);
+    $("login-entrar-bloco").hidden = naoCadastrado;
+    $("login-nao-cadastrado").hidden = !naoCadastrado;
+    if (naoCadastrado) $("meu-discord-id").value = perfil.discord_id || "";
+    BD.abrirModal(els.modalVendedor, naoCadastrado ? $("copiar-discord-id") : $("entrar-discord"));
+  }
+
+  async function verificarLogin() {
+    let perfil;
+    try {
+      perfil = await BD.perfil();
+    } catch (erro) {
+      definirSessao(null);
+      abrirModalVendedor(null);
+      return mostrarErroVendedor(BD.mensagemErro(erro));
+    }
+    BD.ajustarLinksTopo(perfil);
+    perfilLogado = perfil;
+    if (perfil && perfil.cadastrado) {
+      mostrarSemCalculadora(!BD.pode(perfil, "ver_calculadora"));
+      definirSessao({ id: perfil.id, nome: perfil.nome, registra: BD.pode(perfil, "registrar_venda") });
+      mostrarErroVendedor("");
+      BD.fecharModal(els.modalVendedor);
+      // Sem ID para pagamento: pede para cadastrar (volta a pedir a cada entrada até preencher).
+      if (!perfil.id_pagamento) pedirIdPagamento();
+      else BD.novidades(perfil);
+    } else {
+      mostrarSemCalculadora(false);
+      definirSessao(null);
+      abrirModalVendedor(perfil);
+    }
+  }
+
+  $("entrar-discord").addEventListener("click", async (e) => {
+    e.target.disabled = true;
+    e.target.textContent = "⏳ Abrindo o Discord…";
+    try {
+      await BD.entrarComDiscord();
+    } catch (erro) {
+      e.target.disabled = false;
+      e.target.textContent = "Entrar com Discord";
+      mostrarErroVendedor(BD.mensagemErro(erro));
+    }
+  });
+
+  async function sair() {
+    await db.auth.signOut();
+    definirSessao(null);
+    abrirModalVendedor(null);
+  }
+
+  $("sair-nao-cadastrado").addEventListener("click", sair);
+
+  // ---------------------------------------------------------------- ID para pagamento
+
+  let perfilLogado = null;
+  function pedirIdPagamento() {
+    $("id-pagamento-valor").value = "";
+    $("id-pagamento-erro").hidden = true;
+    $("id-pagamento-salvar").disabled = false;
+    BD.abrirModal($("modal-id-pagamento"), $("id-pagamento-valor"));
+  }
+  function fecharIdPagamento() {
+    BD.fecharModal($("modal-id-pagamento"));
+    if (perfilLogado) BD.novidades(perfilLogado); // as novidades aparecem depois
+  }
+  $("form-id-pagamento").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const valor = $("id-pagamento-valor").value.trim();
+    const erro = $("id-pagamento-erro");
+    if (!valor) { erro.textContent = "Informe o seu ID para pagamento."; erro.hidden = false; return $("id-pagamento-valor").focus(); }
+    $("id-pagamento-salvar").disabled = true;
+    const { error } = await db.rpc("salvar_meu_id_pagamento", { p_id_pagamento: valor });
+    $("id-pagamento-salvar").disabled = false;
+    if (error) { erro.textContent = BD.mensagemErro(error); erro.hidden = false; return; }
+    if (perfilLogado) perfilLogado.id_pagamento = valor;
+    BD.toast("ID para pagamento salvo.", "ok");
+    fecharIdPagamento();
+  });
+  $("id-pagamento-depois").addEventListener("click", fecharIdPagamento);
+  $("sair-sem-calculadora").addEventListener("click", () => { mostrarSemCalculadora(false); sair(); });
+  $("tentar-novamente").addEventListener("click", verificarLogin);
+  $("copiar-discord-id").addEventListener("click", (e) => {
+    BD.copiar($("meu-discord-id").value).then(() => { e.target.textContent = "✅ ID copiado!"; });
+  });
+  els.trocarVendedor.addEventListener("click", () => (sessao ? sair() : abrirModalVendedor(null)));
+
+  async function atualizarMinhaSemana() {
+    if (!sessao) return;
+    const { data, error } = await db.rpc("minha_semana");
+    if (error) {
+      if (/NAO_CADASTRADO|JWT/.test(error.message)) verificarLogin();
+      return;
+    }
+    els.minhaSemana.textContent = `Sua semana: ${data.quantidade} venda${data.quantidade === 1 ? "" : "s"} · ${formatarValor(data.total)} · comissão ${formatarValor(data.comissao)}`;
+    els.minhaSemana.hidden = false;
+  }
+
+  // ---------------------------------------------------------------- cálculo
+
+  const temNiveis = (produto) => Array.isArray(produto.niveis) && produto.niveis.length > 0;
+
+  // Preço de pista do produto (no nível escolhido) com o desconto da parceria, se for o caso.
+  // O banco recalcula igual ao registrar.
+  function precoBase(produto, nivel) {
+    return Number(temNiveis(produto) ? produto.niveis[nivel] : produto.preco_sem_parceria);
+  }
+  function precoAtual(produto, nivel = niveis[produto.id]) {
+    if (temNiveis(produto) && !(nivel >= 0)) return 0;
+    const base = precoBase(produto, nivel);
+    return comParceria ? Math.round(base * (1 - desconto) * 100) / 100 : base;
+  }
+
+  function selecionados() {
+    return produtos.filter((p) => (quantidades[p.id] || 0) > 0 && (!temNiveis(p) || niveis[p.id] >= 0));
+  }
+
+  function nomeItem(p) {
+    return temNiveis(p) ? `${p.nome} (Nível ${niveis[p.id] + 1})` : p.nome;
+  }
+
+  function atualizarResumo() {
+    els.resumoTipo.textContent = comParceria
+      ? `Parceria${els.selectParceria.value ? ' — ' + els.selectParceria.selectedOptions[0].textContent : ''}`
+      : 'Pista';
+    els.resumoTipo.classList.toggle('com-parceria', comParceria);
+
+    const lista = selecionados();
+    els.resumoLista.innerHTML = lista.length
+      ? lista.map((p) => `<li><span>${esc(p.icone)} ${esc(nomeItem(p))} x${quantidades[p.id]}</span><span>${formatarValor(precoAtual(p) * quantidades[p.id])}</span></li>`).join('')
+      : '<li class="resumo-vazio">Nenhum item selecionado</li>';
+
+    totalAtual = lista.reduce((soma, p) => soma + precoAtual(p) * quantidades[p.id], 0);
+    els.total.textContent = formatarValor(totalAtual);
+  }
+
+  function atualizarLinha(produto) {
+    const linha = $(`linha-${produto.id}`);
+    if (!linha) return;
+    const qtd = quantidades[produto.id] || 0;
+    linha.querySelector('input').value = qtd;
+    if (temNiveis(produto)) {
+      const nivel = niveis[produto.id];
+      linha.querySelector('.item-preco').textContent = nivel >= 0
+        ? `${formatarValor(precoAtual(produto))} — Nível ${nivel + 1}` : 'Escolha o nível';
+      linha.querySelectorAll('.nivel').forEach((b, i) => {
+        b.classList.toggle('selecionado', i === nivel);
+        b.setAttribute('aria-pressed', String(i === nivel));
+        b.querySelector('.nivel-preco').textContent = formatarValor(precoAtual(produto, i));
+      });
+    } else {
+      linha.querySelector('.item-preco').textContent = `${formatarValor(precoAtual(produto))} / unidade`;
+    }
+    linha.querySelector('.item-subtotal').textContent = formatarValor(precoAtual(produto) * qtd);
+    linha.classList.toggle('selecionado', qtd > 0 && precoAtual(produto) > 0);
+  }
+
+  function definirQuantidade(produto, qtd) {
+    quantidades[produto.id] = Math.max(0, Math.min(99999, qtd || 0));
+    // Produto com níveis: ao pôr quantidade sem nível escolhido, já marca o Nível 1.
+    if (temNiveis(produto) && quantidades[produto.id] > 0 && !(niveis[produto.id] >= 0)) niveis[produto.id] = 0;
+    atualizarLinha(produto);
+    atualizarResumo();
+  }
+
+  function renderizarItens() {
+    if (!produtos.length) {
+      els.listaItens.innerHTML = '<h2>Itens</h2><p class="vazio">Nenhum produto cadastrado ainda. Cadastre os produtos no painel.</p>';
+      return;
+    }
+    els.listaItens.innerHTML = '<h2>Itens</h2>';
+    const categorias = new Set(produtos.map((p) => p.categoria || 'Geral'));
+    let categoriaAtual = null;
+    produtos.forEach((produto) => {
+      quantidades[produto.id] = 0;
+      niveis[produto.id] = -1;
+      const categoria = produto.categoria || 'Geral';
+      if (categorias.size > 1 && categoria !== categoriaAtual) {
+        categoriaAtual = categoria;
+        const titulo = document.createElement('h3');
+        titulo.className = 'categoria-titulo';
+        titulo.textContent = categoria;
+        els.listaItens.appendChild(titulo);
+      }
+      const craft = (produto.craft || []).map((m) => `${m.quantidade} ${m.material}`).join(' + ');
+      const linha = document.createElement('div');
+      linha.className = 'item-linha';
+      linha.id = `linha-${produto.id}`;
+      linha.innerHTML = `
+        ${produto.serve_para
+          ? `<button type="button" class="item-icone tem-dica" data-dica aria-label="Para que serve: ${esc(produto.nome)}" aria-expanded="false">${BD.iconeProduto(produto)}<span class="balao-dica" role="tooltip"><strong>Serve para:</strong> ${esc(produto.serve_para)}</span></button>`
+          : `<span class="item-icone" aria-hidden="true">${BD.iconeProduto(produto)}</span>`}
+        <div>
+          <p class="item-nome">${esc(produto.nome)}</p>
+          <p class="item-preco"></p>
+          ${craft ? `<p class="item-craft">Craft: ${esc(craft)} / un.</p>` : ''}
+        </div>
+        <div class="item-qtd">
+          <button type="button" data-passo="-1" aria-label="Diminuir 1">−</button>
+          <input type="number" min="0" value="0" inputmode="numeric" aria-label="Quantidade de ${esc(produto.nome)}">
+          <button type="button" data-passo="1" aria-label="Aumentar 1">+</button>
+        </div>
+        <div class="item-subtotal"></div>
+        ${temNiveis(produto) ? `<div class="item-niveis" role="group" aria-label="Níveis de ${esc(produto.nome)}">
+          ${produto.niveis.map((_, i) => `<button type="button" class="nivel" data-nivel="${i}" aria-pressed="false"><strong>Nível ${i + 1}</strong><span class="nivel-preco"></span></button>`).join('')}
+        </div>` : ''}`;
+      els.listaItens.appendChild(linha);
+
+      linha.querySelectorAll('[data-passo]').forEach((botao) => {
+        botao.addEventListener('click', () => definirQuantidade(produto, (quantidades[produto.id] || 0) + Number(botao.dataset.passo)));
+      });
+      // Clicar num nível escolhe (quantidade mínima 1); clicar de novo no mesmo desmarca.
+      linha.querySelectorAll('.nivel').forEach((botao) => {
+        botao.addEventListener('click', () => {
+          const i = Number(botao.dataset.nivel);
+          if (niveis[produto.id] === i) { niveis[produto.id] = -1; quantidades[produto.id] = 0; }
+          else { niveis[produto.id] = i; if (!quantidades[produto.id]) quantidades[produto.id] = 1; }
+          atualizarLinha(produto);
+          atualizarResumo();
+        });
+      });
+      const input = linha.querySelector('input');
+      input.addEventListener('input', () => definirQuantidade(produto, parseInt(input.value, 10)));
+      input.addEventListener('focus', () => input.select());
+      atualizarLinha(produto);
+    });
+  }
+
+  function renderizarParcerias() {
+    els.selectParceria.innerHTML = '<option value="">Selecione o parceiro…</option>'
+      + parcerias.map((p) => `<option value="${esc(p.id)}">${esc(p.nome)}</option>`).join('');
+    els.semParcerias.hidden = parcerias.length > 0;
+  }
+
+  function limparTudo() {
+    produtos.forEach((p) => { quantidades[p.id] = 0; niveis[p.id] = -1; atualizarLinha(p); });
+    els.observacao.value = '';
+    els.cliente.value = '';
+    atualizarResumo();
+  }
+
+  // ---------------------------------------------------------------- eventos
+
+  els.radios.forEach((radio) => {
+    radio.addEventListener('change', () => {
+      comParceria = document.querySelector('input[name="parceria"]:checked').value === 'com';
+      // Na parceria, o parceiro é o cliente; na pista, o cliente é opcional.
+      els.campoParceria.hidden = !comParceria;
+      els.campoCliente.hidden = comParceria;
+      els.selectParceria.classList.remove('invalido');
+      produtos.forEach(atualizarLinha);
+      atualizarResumo();
+    });
+  });
+
+  els.selectParceria.addEventListener('change', () => {
+    els.selectParceria.classList.remove('invalido');
+    atualizarResumo();
+  });
+
+  els.limpar.addEventListener('click', limparTudo);
+
+  function mostrarStatus(texto, tipo) {
+    els.status.textContent = texto;
+    els.status.className = `status ${tipo}`;
+    els.status.hidden = !texto;
+  }
+
+  // Registrar: confere os dados e abre a confirmação; a venda só é gravada ao confirmar.
+  els.registrar.addEventListener('click', () => {
+    mostrarStatus('', '');
+    if (!sessao) return abrirModalVendedor(null);
+    if (!sessao.registra) return mostrarStatus('O seu perfil só visualiza a calculadora.', 'erro');
+    if (!selecionados().length) return mostrarStatus('Adicione pelo menos um item antes de registrar.', 'erro');
+    if (comParceria && !els.selectParceria.value) {
+      els.selectParceria.classList.add('invalido');
+      els.selectParceria.focus();
+      return mostrarStatus('Selecione o parceiro (cliente da venda).', 'erro');
+    }
+    const cliente = comParceria ? els.selectParceria.selectedOptions[0].textContent : els.cliente.value.trim();
+    $('confirmar-tipo').textContent = comParceria ? '🤝 Parceria' : '🛣️ Pista';
+    $('confirmar-cliente').textContent = cliente || '— (não informado)';
+    $('confirmar-itens').innerHTML = selecionados().map((p) => `<li><span>${BD.iconeProduto(p, 'chip-img')} ${esc(nomeItem(p))} x${quantidades[p.id]}</span><span>${formatarValor(precoAtual(p) * quantidades[p.id])}</span></li>`).join('');
+    $('confirmar-total').textContent = formatarValor(totalAtual);
+    totalSucesso = totalAtual;
+    $('confirmar-copiar').textContent = '📋 Copiar valor';
+    definirPrint(null);
+    $('print-status').hidden = true;
+    const obs = els.observacao.value.trim();
+    $('confirmar-observacao').hidden = !obs;
+    $('confirmar-observacao').textContent = obs ? '📝 ' + obs : '';
+    $('confirmar-erro').hidden = true;
+    $('confirmar-ok').disabled = false;
+    $('confirmar-ok').textContent = '✅ Confirmar venda';
+    modoConfirmacao(false);
+    BD.abrirModal($('modal-confirmar'), $('confirmar-ok'));
+  });
+
+  // A mesma janela: antes de confirmar mostra "Confirmar venda"; depois vira "Venda registrada!" com o ✓.
+  function modoConfirmacao(registrada) {
+    $('modal-confirmar').classList.toggle('registrada', registrada);
+    $('confirmar-icone').hidden = !registrada;
+    $('confirmar-titulo').textContent = registrada ? 'Venda registrada!' : 'Confirmar venda';
+    $('confirmar-texto').textContent = registrada ? 'Venda salva e enviada para o Discord.' : 'Confira os dados antes de registrar.';
+    $('confirmar-botoes').hidden = registrada;
+    $('sucesso-botoes').hidden = !registrada;
+    $('print-area').hidden = registrada || !printsAtivo;
+  }
+
+  $('confirmar-voltar').addEventListener('click', () => BD.fecharModal($('modal-confirmar')));
+  $('modal-confirmar').addEventListener('click', (e) => { if (e.target === $('modal-confirmar')) BD.fecharModal($('modal-confirmar')); });
+
+  $('confirmar-ok').addEventListener('click', async () => {
+    const botao = $('confirmar-ok');
+    if (botao.disabled) return;
+    const itens = selecionados().map((p) => ({ produto_id: p.id, quantidade: quantidades[p.id], ...(temNiveis(p) ? { nivel: niveis[p.id] + 1 } : {}) }));
+    const parceriaNome = comParceria ? els.selectParceria.selectedOptions[0].textContent : '';
+    botao.disabled = true;
+    botao.textContent = '⏳ Registrando…';
+    const { data, error } = await db.rpc('registrar_venda', {
+      p_itens: itens,
+      p_parceria_id: comParceria ? els.selectParceria.value : null,
+      p_cliente: comParceria ? null : (els.cliente.value.trim() || null),
+      p_observacao: els.observacao.value.trim() || null,
+    });
+    botao.disabled = false;
+    botao.textContent = '✅ Confirmar venda';
+
+    if (error) {
+      $('confirmar-erro').textContent = `Não foi possível registrar a venda: ${BD.mensagemErro(error)}`;
+      $('confirmar-erro').hidden = false;
+      if (/NAO_CADASTRADO|JWT/.test(error.message)) { BD.fecharModal($('modal-confirmar')); verificarLogin(); }
+      if (/não está mais disponível/.test(error.message)) carregarCatalogo();
+      return;
+    }
+
+    totalSucesso = Number(data.total);
+    $('confirmar-total').textContent = formatarValor(totalSucesso);
+    els.sucessoDetalhe.textContent = `Venda #${data.numero} · ${comParceria ? 'Parceria — ' + parceriaNome : 'Pista'} · sua comissão ${formatarValor(data.comissao)}`;
+    $('confirmar-copiar').textContent = '📋 Copiar valor';
+    const print = printArquivo;
+    limparTudo();
+    atualizarMinhaSemana();
+    modoConfirmacao(true);
+    els.sucessoOk.focus();
+    if (print) BD.enviarPrint(data.id, print, $('print-status'));
+  });
+
+  els.sucessoOk.addEventListener('click', () => BD.fecharModal($('modal-confirmar')));
+  // Copia só o número (ex.: 16200), pronto para colar no jogo.
+  $('confirmar-copiar').addEventListener('click', () => {
+    BD.copiar(String(Math.round(totalSucesso))).then(() => { $('confirmar-copiar').textContent = '✅ Copiado!'; });
+  });
+  $('copiar-total').addEventListener('click', (e) => {
+    const botao = e.currentTarget;
+    BD.copiar(String(Math.round(totalAtual))).then(() => {
+      botao.textContent = '✅ Copiado!';
+      botao.classList.add('copiado');
+      setTimeout(() => { botao.textContent = '📋 Copiar valor total'; botao.classList.remove('copiado'); }, 1500);
+    });
+  });
+
+  // ---------------------------------------------------------------- print da venda (vai para o canal do Discord)
+
+  function definirPrint(arquivo) {
+    printArquivo = arquivo;
+    const img = $('print-img');
+    if (img.src) URL.revokeObjectURL(img.src);
+    img.removeAttribute('src');
+    if (arquivo) img.src = URL.createObjectURL(arquivo);
+    $('print-previa').hidden = !arquivo;
+    $('print-colar').hidden = !!arquivo;
+  }
+
+  async function receberPrint(arquivo) {
+    try {
+      definirPrint(await BD.prepararPrint(arquivo));
+      $('print-status').hidden = true;
+    } catch (erro) {
+      $('print-status').textContent = '⚠️ ' + BD.mensagemErro(erro);
+      $('print-status').hidden = false;
+    }
+  }
+
+  document.addEventListener('paste', (e) => {
+    if ($('modal-confirmar').hidden || $('print-area').hidden) return;
+    const item = [...((e.clipboardData && e.clipboardData.items) || [])].find((i) => i.type.startsWith('image/'));
+    if (!item) return;
+    e.preventDefault();
+    receberPrint(item.getAsFile());
+  });
+  $('print-colar').addEventListener('click', () => $('print-arquivo').click());
+  $('print-colar').addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); $('print-arquivo').click(); } });
+  $('print-arquivo').addEventListener('change', (e) => { if (e.target.files[0]) receberPrint(e.target.files[0]); e.target.value = ''; });
+  $('print-remover').addEventListener('click', () => definirPrint(null));
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    if (!$('modal-confirmar').hidden) BD.fecharModal($('modal-confirmar'));
+  });
+
+  // ---------------------------------------------------------------- tabela de preços
+
+  const linkTabela = $('link-tabela');
+  const copiarLink = $('copiar-link');
+  // O link vem da identidade da organização (aba Gestão); sem tabela, a seção fica escondida.
+  linkTabela.addEventListener('focus', () => linkTabela.select());
+  copiarLink.addEventListener('click', () => {
+    BD.copiar(linkTabela.value)
+      .then(() => { copiarLink.textContent = '✅ Link copiado!'; copiarLink.classList.add('copiado'); })
+      .catch(() => { linkTabela.focus(); copiarLink.textContent = 'Selecionado — aperte Ctrl+C'; })
+      .finally(() => setTimeout(() => {
+        copiarLink.textContent = '📋 Copiar link da tabela';
+        copiarLink.classList.remove('copiado');
+      }, 2000));
+  });
+
+  // ---------------------------------------------------------------- início
+
+  async function carregarCatalogo() {
+    const [resProdutos, resParcerias] = await Promise.all([
+      db.from('produtos').select('id, nome, icone, imagem, categoria, preco_sem_parceria, niveis, craft, serve_para, ordem').eq('ativo', true).order('ordem').order('nome'),
+      db.from('parcerias').select('id, nome').eq('ativo', true).order('nome'),
+      db.rpc('identidade').then(({ data }) => { desconto = Number((data && data.desconto_parceria) || 0); }),
+    ]);
+    if (resProdutos.error) {
+      els.listaItens.innerHTML = `<h2>Itens</h2><p class="status erro">Não foi possível carregar os itens: ${esc(BD.mensagemErro(resProdutos.error))}</p>`;
+      return;
+    }
+    produtos = resProdutos.data;
+    parcerias = resParcerias.data || [];
+    $('dica-desconto').textContent = desconto > 0 ? ` e tem ${Math.round(desconto * 1000) / 10}% de desconto em todos os serviços` : '';
+    renderizarItens();
+    renderizarParcerias();
+    atualizarResumo();
+  }
+
+  carregarCatalogo();
+  const erroLogin = BD.erroDoLogin();
+  verificarLogin().then(() => { if (erroLogin) mostrarErroVendedor('O Discord não completou o login: ' + erroLogin); });
+  db.auth.onAuthStateChange((evento) => { if (evento === 'SIGNED_IN' && !sessao) verificarLogin(); });
+  // "Serve para": abre ao clicar na imagem (no computador também aparece ao passar o mouse).
+  function fecharDicas(exceto) {
+    document.querySelectorAll('[data-dica].aberto').forEach((b) => {
+      if (b !== exceto) { b.classList.remove('aberto'); b.setAttribute('aria-expanded', 'false'); }
+    });
+  }
+  document.addEventListener('click', (e) => {
+    const botao = e.target.closest('[data-dica]');
+    fecharDicas(botao);
+    if (!botao) return;
+    const aberto = botao.classList.toggle('aberto');
+    botao.setAttribute('aria-expanded', String(aberto));
+  });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') fecharDicas(null); });
+})();

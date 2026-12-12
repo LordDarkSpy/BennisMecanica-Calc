@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex">
+<title data-titulo="Ranking">Ranking</title>
+<link id="favicon" rel="icon" type="image/png" href="img/logo.png">
+<link rel="stylesheet" href="css/style.css?v=23">
+</head>
+<body>
+
+<header class="topo topo-video">
+  <h1 class="so-leitor"><span data-org-nome>Organização</span> — Ranking de Vendedores</h1>
+  <div class="banner-org" data-org-banner title="Clique para ver de novo" hidden></div>
+  <div class="topo-marca" data-org-marca>
+    <img data-org-logo src="img/logo.png" alt="" width="64" height="64">
+    <span class="topo-marca-nome" data-org-nome>Organização</span>
+  </div>
+  <div class="topo-barra">
+    <span class="faixa-titulo">Ranking</span>
+      <div class="topo-acoes">
+        <button id="botao-novidades" type="button" class="botao botao-pequeno botao-novidades" aria-label="Novidades" hidden>🔔<span class="contador"></span></button>
+        <a class="botao botao-pequeno" href="./" data-link-permissao="ver_calculadora" hidden>🧮 Calculadora</a>
+        <a class="botao botao-pequeno" href="vendas.html" data-link-permissao="ver_vendas" hidden>🧾 Vendas</a>
+        <a class="botao botao-pequeno" href="admin.html" data-link-permissao="ver_painel" hidden>⚙️ Painel</a>
+      </div>
+  </div>
+</header>
+
+<main id="principal" class="container largo">
+
+  <section id="ranking-login" class="cartao login-admin" hidden>
+    <img class="modal-logo" data-org-logo src="img/logo.png" alt="" width="72" height="69">
+    <h2 style="justify-content:center">🏆 Ranking</h2>
+    <p id="ranking-login-texto" class="modal-texto">Entre com a sua conta do Discord para ver o ranking.</p>
+    <p id="ranking-login-erro" class="status erro" hidden></p>
+    <button id="ranking-entrar" type="button" class="botao-discord botao-bloco">Entrar com Discord</button>
+  </section>
+
+  <div id="ranking-app" hidden>
+    <section class="cartao">
+      <h2>🏆 Ranking de vendedores</h2>
+      <div class="seletor-parceria seletor-periodo" role="radiogroup" aria-label="Período do ranking">
+        <label><input type="radio" name="periodo" value="semana" checked><span>Esta semana</span></label>
+        <label><input type="radio" name="periodo" value="anterior"><span>Semana passada</span></label>
+        <label><input type="radio" name="periodo" value="mes"><span>Este mês</span></label>
+        <label><input type="radio" name="periodo" value="geral"><span>Geral</span></label>
+      </div>
+      <p id="ranking-periodo" class="dica ranking-periodo"></p>
+    </section>
+
+    <section id="ranking-podio" class="podio" aria-label="Pódio"></section>
+
+    <section class="cartao">
+      <div id="ranking-lista" class="tabela-wrap"><p class="carregando">Carregando…</p></div>
+    </section>
+  </div>
+</main>
+
+<footer class="rodape">
+  <p data-org-nome>Organização</p>
+  <p class="creditos">Desenvolvido por Omar Telo · © 2026 Todos os direitos reservados</p>
+</footer>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script src="js/config.js?v=3"></script>
+<script src="js/comum.js?v=11"></script>
+<script src="js/ranking.js?v=3"></script>
+</body>
+</html>
