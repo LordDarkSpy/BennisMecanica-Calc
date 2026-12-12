@@ -12,7 +12,6 @@
   let relatorioAtual = null;
   let meuDiscordId = null;
   let meuPerfil = {};
-  let descontoParceria = 0; // desconto único da parceria (Gestão)
   // O líder pode tudo; os outros, o que o perfil deles libera (o banco confere de novo em cada ação).
   const pode = (permissao) => BD.pode(meuPerfil, permissao);
   // Tudo o que um perfil pode liberar (mesma lista de _permissoes_validas no banco).
@@ -1370,22 +1369,20 @@
   async function carregarProdutos() {
     const container = $('produtos-tabela');
     await carregarListasBase();
-    const { data: idt } = await db.rpc('identidade');
-    descontoParceria = Number((idt && idt.desconto_parceria) || 0);
     if (!cache.produtos.length) {
       container.innerHTML = '<p class="vazio">Nenhum produto cadastrado. Clique em "+ Novo produto".</p>';
       return;
     }
     container.innerHTML = `<table>
-      <thead><tr><th>Ordem</th><th>Produto</th><th>Descrição</th><th>Categoria</th><th class="num">Pista</th><th class="num">Parceria${descontoParceria > 0 ? ` (−${Math.round(descontoParceria * 1000) / 10}%)` : ''}</th><th>Status</th><th></th></tr></thead>
+      <thead><tr><th>Ordem</th><th>Produto</th><th>Descrição</th><th>Categoria</th><th class="num">Pista</th><th class="num">Parceria</th><th>Status</th><th></th></tr></thead>
       <tbody>${cache.produtos.map((p) => `
         <tr>
           <td>${p.ordem}</td>
           <td><span class="produto-tabela-icone">${BD.iconeProduto(p, 'produto-img-pequena')}</span> <strong>${esc(p.nome)}</strong></td>
           <td class="coluna-descricao">${p.serve_para ? esc(p.serve_para) : '<span class="dica">—</span>'}</td>
           <td>${esc(p.categoria)}</td>
-          <td class="num">${textoPrecos(p, 0)}</td>
-          <td class="num">${textoPrecos(p, descontoParceria, true)}</td>
+          <td class="num">${textoPrecos(p)}</td>
+          <td class="num">${textoPrecos(p, true)}</td>
           <td>${etiquetaAtivo(p.ativo)}</td>
           <td class="acoes">${pode('gerenciar_produtos') ? `
             <button type="button" class="botao botao-pequeno" data-editar-produto="${esc(p.id)}">Editar</button>
@@ -1395,14 +1392,14 @@
       </tbody></table>`;
   }
 
-  // Preço (ou um preço por nível). Parceria: o preço de parceria do produto; sem ele, o desconto (marcado com %).
-  function textoPrecos(p, desc, parceria) {
+  // Preço (ou um preço por nível). Parceria: o preço de parceria do produto; sem ele, o de pista.
+  function textoPrecos(p, parceria) {
     const niveis = p.niveis && p.niveis.length ? p.niveis : [p.preco_sem_parceria];
     const proprios = p.niveis && p.niveis.length ? (p.niveis_parceria || []) : [p.preco_parceria];
     const lista = niveis.map((v, i) => {
       if (!parceria) return formatarValor(Number(v));
       if (Number(proprios[i]) > 0) return formatarValor(Number(proprios[i]));
-      return `${formatarValor(Math.round(Number(v) * (1 - desc) * 100) / 100)}${desc > 0 ? ' <span class="dica">(−%)</span>' : ' <span class="dica">(= pista)</span>'}`;
+      return `${formatarValor(Number(v))} <span class="dica">(= pista)</span>`;
     });
     return lista.length > 1 ? lista.map((v, i) => `<span class="dica">Nv ${i + 1}</span> ${v}`).join('<br>') : lista[0];
   }
@@ -1428,13 +1425,13 @@
       { nome: 'preco_sem_parceria', rotulo: 'Preço (pista)', tipo: 'number', min: 0, valor: (p.niveis || []).length ? '' : p.preco_sem_parceria,
         dica: 'Para produto de preço único.' },
       { nome: 'preco_parceria', rotulo: 'Preço com parceria', tipo: 'number', min: 0, valor: (p.niveis || []).length ? '' : (p.preco_parceria ?? ''),
-        dica: 'Preço cobrado de parceiros. Vazio: vale o desconto da parceria da aba Gestão.' },
+        dica: 'Preço cobrado de parceiros. Vazio: cobra o preço de pista.' },
       { nome: 'niveis', rotulo: 'Níveis (um preço por nível)', valor: (p.niveis || []).map(Number).join('; '), max: 200,
         placeholder: 'Ex.: 9000; 11760; 13800; 17400; 22200', largo: true,
         dica: 'Só para produtos com níveis (Motor, Freio…): os preços do nível 1 em diante, separados por ponto e vírgula. Preenchido, o preço único é ignorado.' },
       { nome: 'niveis_parceria', rotulo: 'Níveis com parceria (um preço por nível)', valor: (p.niveis_parceria || []).map(Number).join('; '), max: 200,
         placeholder: 'Ex.: 8100; 10580; 12420; 15660; 19980', largo: true,
-        dica: 'Preços para parceiros, na mesma ordem e quantidade dos níveis. Vazio: vale o desconto da parceria da aba Gestão.' },
+        dica: 'Preços para parceiros, na mesma ordem e quantidade dos níveis. Vazio: cobra os preços de pista.' },
       { nome: 'serve_para', rotulo: 'Descrição (serve para)', tipo: 'textarea', valor: p.serve_para, max: 300, largo: true,
         dica: 'Aparece na lista de produtos e na calculadora ao passar o mouse ou clicar na imagem do produto.' },
       { nome: 'ativo', rotulo: 'Ativo (aparece na calculadora)', tipo: 'checkbox', valor: p.ativo },
@@ -1676,8 +1673,6 @@
   $('permissoes-salvar').addEventListener('click', async () => {
     const pct = Number($('cfg-comissao').value);
     if (!(pct >= 0 && pct <= 100)) return BD.toast('A comissão deve ficar entre 0 e 100%.', 'erro');
-    const desc = Number($('cfg-desconto').value || 0);
-    if (!(desc >= 0 && desc <= 90)) return BD.toast('O desconto da parceria deve ficar entre 0 e 90%.', 'erro');
     const perfis = lerPerfis();
     const semNome = perfis.find((p) => p.nome.length < 2);
     if (semNome) return BD.toast('Dê um nome (2 letras ou mais) a cada perfil.', 'erro');
@@ -1710,7 +1705,6 @@
         ...(await enviarIdentidade()),
         moeda: $('cfg-moeda').value || 'R$ ',
         percentual_comissao: pct / 100,
-        desconto_parceria: Math.round(desc * 100) / 10000,
         atualizado_em: new Date().toISOString(),
       }).eq('id', 1));
       BD.moeda = $('cfg-moeda').value || 'R$ ';
@@ -1763,8 +1757,6 @@
     mostrarIdentidade();
     $('cfg-moeda').value = data.moeda;
     $('cfg-comissao').value = Math.round(Number(data.percentual_comissao) * 1000) / 10;
-    $('cfg-desconto').value = Math.round(Number(data.desconto_parceria || 0) * 1000) / 10;
-    descontoParceria = Number(data.desconto_parceria || 0);
     $('cfg-servidor').value = data.discord_servidor_id || '';
     if (meuPerfil.dev) { await preencherEnderecos(); atualizarStatusBot(); atualizarStatusForum(); }
     BD.moeda = data.moeda || BD.moeda;

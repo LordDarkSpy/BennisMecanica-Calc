@@ -42,7 +42,6 @@
   let totalSucesso = 0;
   const quantidades = {};
   const niveis = {}; // nível escolhido (0 = nível 1) dos produtos com níveis; -1 = nenhum
-  let desconto = 0; // desconto único da parceria (0.10 = 10%), vindo da configuração
   let printsAtivo = false; // canal dos prints configurado no painel
   let printArquivo = null; // print colado ou escolhido na confirmação (já reduzido)
 
@@ -273,7 +272,7 @@
 
   const temNiveis = (produto) => Array.isArray(produto.niveis) && produto.niveis.length > 0;
 
-  // Preço de pista do produto (no nível escolhido) com o desconto da parceria, se for o caso.
+  // Preço de pista do produto (no nível escolhido).
   // O banco recalcula igual ao registrar.
   function precoBase(produto, nivel) {
     return Number(temNiveis(produto) ? produto.niveis[nivel] : produto.preco_sem_parceria);
@@ -282,9 +281,9 @@
     if (temNiveis(produto) && !(nivel >= 0)) return 0;
     const base = precoBase(produto, nivel);
     if (!comParceria) return base;
-    // Parceria: o preço de parceria do produto (ou do nível); sem ele, o desconto da configuração.
+    // Parceria: o preço de parceria do produto (ou do nível); sem ele, o de pista.
     const proprio = Number(temNiveis(produto) ? (produto.niveis_parceria || [])[nivel] : produto.preco_parceria);
-    return proprio > 0 ? proprio : Math.round(base * (1 - desconto) * 100) / 100;
+    return proprio > 0 ? proprio : base;
   }
 
   function selecionados() {
@@ -597,7 +596,6 @@
     const [resProdutos, resParcerias] = await Promise.all([
       db.from('produtos').select('id, nome, icone, imagem, categoria, preco_sem_parceria, niveis, preco_parceria, niveis_parceria, craft, serve_para, ordem').eq('ativo', true).order('ordem').order('nome'),
       db.from('parcerias').select('id, nome').eq('ativo', true).order('nome'),
-      db.rpc('identidade').then(({ data }) => { desconto = Number((data && data.desconto_parceria) || 0); }),
     ]);
     if (resProdutos.error) {
       els.listaItens.innerHTML = `<h2>Itens</h2><p class="status erro">Não foi possível carregar os itens: ${esc(BD.mensagemErro(resProdutos.error))}</p>`;
@@ -605,7 +603,6 @@
     }
     produtos = resProdutos.data;
     parcerias = resParcerias.data || [];
-    $('dica-desconto').textContent = desconto > 0 ? ` e tem ${Math.round(desconto * 1000) / 10}% de desconto nos serviços sem preço de parceria próprio` : '';
     renderizarItens();
     renderizarParcerias();
     atualizarResumo();
