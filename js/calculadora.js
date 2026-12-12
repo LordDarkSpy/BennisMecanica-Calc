@@ -281,7 +281,10 @@
   function precoAtual(produto, nivel = niveis[produto.id]) {
     if (temNiveis(produto) && !(nivel >= 0)) return 0;
     const base = precoBase(produto, nivel);
-    return comParceria ? Math.round(base * (1 - desconto) * 100) / 100 : base;
+    if (!comParceria) return base;
+    // Parceria: o preço de parceria do produto (ou do nível); sem ele, o desconto da configuração.
+    const proprio = Number(temNiveis(produto) ? (produto.niveis_parceria || [])[nivel] : produto.preco_parceria);
+    return proprio > 0 ? proprio : Math.round(base * (1 - desconto) * 100) / 100;
   }
 
   function selecionados() {
@@ -592,7 +595,7 @@
 
   async function carregarCatalogo() {
     const [resProdutos, resParcerias] = await Promise.all([
-      db.from('produtos').select('id, nome, icone, imagem, categoria, preco_sem_parceria, niveis, craft, serve_para, ordem').eq('ativo', true).order('ordem').order('nome'),
+      db.from('produtos').select('id, nome, icone, imagem, categoria, preco_sem_parceria, niveis, preco_parceria, niveis_parceria, craft, serve_para, ordem').eq('ativo', true).order('ordem').order('nome'),
       db.from('parcerias').select('id, nome').eq('ativo', true).order('nome'),
       db.rpc('identidade').then(({ data }) => { desconto = Number((data && data.desconto_parceria) || 0); }),
     ]);
@@ -602,7 +605,7 @@
     }
     produtos = resProdutos.data;
     parcerias = resParcerias.data || [];
-    $('dica-desconto').textContent = desconto > 0 ? ` e tem ${Math.round(desconto * 1000) / 10}% de desconto em todos os serviços` : '';
+    $('dica-desconto').textContent = desconto > 0 ? ` e tem ${Math.round(desconto * 1000) / 10}% de desconto nos serviços sem preço de parceria próprio` : '';
     renderizarItens();
     renderizarParcerias();
     atualizarResumo();

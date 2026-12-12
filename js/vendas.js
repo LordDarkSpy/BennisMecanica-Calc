@@ -70,7 +70,7 @@
   async function carregarBase() {
     const [filtros, prod, cfg] = await Promise.all([
       db.rpc('vendas_filtros'),
-      db.from('produtos').select('id, nome, icone, imagem, ativo, preco_sem_parceria, niveis'),
+      db.from('produtos').select('id, nome, icone, imagem, ativo, preco_sem_parceria, niveis, preco_parceria, niveis_parceria'),
       db.from('configuracoes').select('moeda, percentual_comissao, desconto_parceria').eq('id', 1).maybeSingle(),
     ]);
     if (cfg.data && cfg.data.moeda) BD.moeda = cfg.data.moeda;
@@ -187,7 +187,8 @@
       }
       if (!p || !p.ativo) { fora.push(i.produto_nome); return `<li>${BD.iconeProduto(produtoDoItem(i), 'chip-img')} ${esc(i.produto_nome)} x${i.quantidade} — <span class="status erro">fora da calculadora</span></li>`; }
       const base = Number(temNiveis ? p.niveis[i.nivel - 1] : p.preco_sem_parceria);
-      const preco = v.com_parceria ? Math.round(base * (1 - descontoParceria) * 100) / 100 : base;
+      const proprio = Number(temNiveis ? (p.niveis_parceria || [])[i.nivel - 1] : p.preco_parceria);
+      const preco = !v.com_parceria ? base : proprio > 0 ? proprio : Math.round(base * (1 - descontoParceria) * 100) / 100;
       const sub = i.quantidade * preco;
       total += sub;
       comissao += Math.round(sub * percentualComissao * 100) / 100;

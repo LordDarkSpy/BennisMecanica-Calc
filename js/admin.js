@@ -1385,7 +1385,7 @@
           <td class="coluna-descricao">${p.serve_para ? esc(p.serve_para) : '<span class="dica">—</span>'}</td>
           <td>${esc(p.categoria)}</td>
           <td class="num">${textoPrecos(p, 0)}</td>
-          <td class="num">${textoPrecos(p, descontoParceria)}</td>
+          <td class="num">${textoPrecos(p, descontoParceria, true)}</td>
           <td>${etiquetaAtivo(p.ativo)}</td>
           <td class="acoes">${pode('gerenciar_produtos') ? `
             <button type="button" class="botao botao-pequeno" data-editar-produto="${esc(p.id)}">Editar</button>
@@ -1395,9 +1395,15 @@
       </tbody></table>`;
   }
 
-  // Preço (ou um preço por nível) com o desconto informado.
-  function textoPrecos(p, desc) {
-    const lista = (p.niveis && p.niveis.length ? p.niveis : [p.preco_sem_parceria]).map((v) => formatarValor(Math.round(Number(v) * (1 - desc) * 100) / 100));
+  // Preço (ou um preço por nível). Parceria: o preço de parceria do produto; sem ele, o desconto (marcado com %).
+  function textoPrecos(p, desc, parceria) {
+    const niveis = p.niveis && p.niveis.length ? p.niveis : [p.preco_sem_parceria];
+    const proprios = p.niveis && p.niveis.length ? (p.niveis_parceria || []) : [p.preco_parceria];
+    const lista = niveis.map((v, i) => {
+      if (!parceria) return formatarValor(Number(v));
+      if (Number(proprios[i]) > 0) return formatarValor(Number(proprios[i]));
+      return `${formatarValor(Math.round(Number(v) * (1 - desc) * 100) / 100)}${desc > 0 ? ' <span class="dica">(−%)</span>' : ' <span class="dica">(= pista)</span>'}`;
+    });
     return lista.length > 1 ? lista.map((v, i) => `<span class="dica">Nv ${i + 1}</span> ${v}`).join('<br>') : lista[0];
   }
 
@@ -1420,10 +1426,15 @@
         dica: 'Clique para ver as que já existem, ou digite uma nova.' },
       { nome: 'ordem', rotulo: 'Ordem na lista', tipo: 'number', valor: p.ordem, dica: 'Menor aparece primeiro.' },
       { nome: 'preco_sem_parceria', rotulo: 'Preço (pista)', tipo: 'number', min: 0, valor: (p.niveis || []).length ? '' : p.preco_sem_parceria,
-        dica: 'Para produto de preço único. Na parceria, vale o desconto da aba Gestão.' },
+        dica: 'Para produto de preço único.' },
+      { nome: 'preco_parceria', rotulo: 'Preço com parceria', tipo: 'number', min: 0, valor: (p.niveis || []).length ? '' : (p.preco_parceria ?? ''),
+        dica: 'Preço cobrado de parceiros. Vazio: vale o desconto da parceria da aba Gestão.' },
       { nome: 'niveis', rotulo: 'Níveis (um preço por nível)', valor: (p.niveis || []).map(Number).join('; '), max: 200,
         placeholder: 'Ex.: 9000; 11760; 13800; 17400; 22200', largo: true,
         dica: 'Só para produtos com níveis (Motor, Freio…): os preços do nível 1 em diante, separados por ponto e vírgula. Preenchido, o preço único é ignorado.' },
+      { nome: 'niveis_parceria', rotulo: 'Níveis com parceria (um preço por nível)', valor: (p.niveis_parceria || []).map(Number).join('; '), max: 200,
+        placeholder: 'Ex.: 8100; 10580; 12420; 15660; 19980', largo: true,
+        dica: 'Preços para parceiros, na mesma ordem e quantidade dos níveis. Vazio: vale o desconto da parceria da aba Gestão.' },
       { nome: 'serve_para', rotulo: 'Descrição (serve para)', tipo: 'textarea', valor: p.serve_para, max: 300, largo: true,
         dica: 'Aparece na lista de produtos e na calculadora ao passar o mouse ou clicar na imagem do produto.' },
       { nome: 'ativo', rotulo: 'Ativo (aparece na calculadora)', tipo: 'checkbox', valor: p.ativo },
@@ -1433,12 +1444,17 @@
       if (niveis.length > 10) throw new Error('Use no máximo 10 níveis.');
       const sem = niveis.length ? niveis[0] : Number(val.preco_sem_parceria);
       if (!(sem >= 0) || val.preco_sem_parceria === '' && !niveis.length) throw new Error('Informe o preço ou os níveis.');
+      const niveisParceria = niveis.length ? lerNiveis(val.niveis_parceria) : [];
+      if (niveisParceria.length && niveisParceria.length !== niveis.length) throw new Error(`Informe um preço com parceria para cada nível (${niveis.length}) ou deixe vazio.`);
+      if (niveisParceria.some((x) => !(x > 0))) throw new Error('Cada preço com parceria por nível precisa ser maior que zero.');
+      const precoParceria = niveis.length || val.preco_parceria === '' ? null : Number(val.preco_parceria);
+      if (precoParceria !== null && !(precoParceria > 0)) throw new Error('O preço com parceria precisa ser maior que zero (ou deixe vazio).');
       // categoria existente: mesma escrita
       const categoria = val.categoria.replace(/\s+/g, ' ').trim();
       const catIgual = categoriasConhecidas().find((x) => semAcento(x) === semAcento(categoria));
       const dados = {
         icone: val.icone || '📦', imagem: val.imagem || null, nome: val.nome, categoria: catIgual || categoria || 'Geral',
-        preco_sem_parceria: sem, niveis,
+        preco_sem_parceria: sem, niveis, preco_parceria: precoParceria, niveis_parceria: niveisParceria,
         serve_para: val.serve_para || null,
         ordem: parseInt(val.ordem, 10) || 0, ativo: val.ativo,
       };
